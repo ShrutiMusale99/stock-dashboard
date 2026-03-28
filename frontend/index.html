@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>📈 Stock Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      display: flex;
+      height: 100vh;
+    }
+    #sidebar {
+      width: 200px;
+      background: #1e293b;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #sidebar h2 { font-size: 1rem; color: #94a3b8; margin-bottom: 10px; }
+    .company-btn {
+      background: #334155;
+      border: none;
+      color: #e2e8f0;
+      padding: 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      font-size: 0.9rem;
+      transition: background 0.2s;
+    }
+    .company-btn:hover, .company-btn.active { background: #3b82f6; }
+    #main { flex: 1; padding: 30px; overflow-y: auto; }
+    #main h1 { font-size: 1.5rem; margin-bottom: 20px; }
+    #summary-cards {
+      display: flex;
+      gap: 15px;
+      margin-bottom: 25px;
+      flex-wrap: wrap;
+    }
+    .card {
+      background: #1e293b;
+      border-radius: 10px;
+      padding: 15px 20px;
+      min-width: 150px;
+    }
+    .card .label { font-size: 0.75rem; color: #94a3b8; }
+    .card .value { font-size: 1.3rem; font-weight: bold; color: #38bdf8; }
+    #chart-container {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    #filter-bar { margin-bottom: 15px; display: flex; gap: 10px; }
+    .filter-btn {
+      background: #334155;
+      border: none;
+      color: #e2e8f0;
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .filter-btn.active { background: #3b82f6; }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h2>📊 Companies</h2>
+  <div id="company-list">Loading...</div>
+</div>
+
+<div id="main">
+  <h1 id="stock-title">Select a company →</h1>
+  <div id="summary-cards"></div>
+  <div id="filter-bar">
+    <button class="filter-btn active" onclick="changeRange(30, this)">30 Days</button>
+    <button class="filter-btn" onclick="changeRange(90, this)">90 Days</button>
+    <button class="filter-btn" onclick="changeRange(180, this)">180 Days</button>
+  </div>
+  <div id="chart-container">
+    <canvas id="priceChart"></canvas>
+  </div>
+</div>
+
+<script>
+  const API = "http://127.0.0.1:8000";
+  let chart = null;
+  let currentSymbol = null;
+  let currentDays = 30;
+
+  async function loadCompanies() {
+    const res = await fetch(`${API}/companies`);
+    const data = await res.json();
+    const container = document.getElementById("company-list");
+    container.innerHTML = "";
+    data.companies.forEach(symbol => {
+      const btn = document.createElement("button");
+      btn.className = "company-btn";
+      btn.textContent = symbol;
+      btn.onclick = () => loadStock(symbol, btn);
+      container.appendChild(btn);
+    });
+  }
+
+  async function loadStock(symbol, btn) {
+    currentSymbol = symbol;
+    document.getElementById("stock-title").textContent = `📈 ${symbol} — Last ${currentDays} Days`;
+    document.querySelectorAll(".company-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const res = await fetch(`${API}/data/${symbol}?days=${currentDays}`);
+    const result = await res.json();
+    const dates = result.data.map(d => d.date);
+    const closes = result.data.map(d => d.close);
+    const ma7 = result.data.map(d => d.ma_7);
+    const sumRes = await fetch(`${API}/summary/${symbol}`);
+    const summary = await sumRes.json();
+    document.getElementById("summary-cards").innerHTML = `
+      <div class="card"><div class="label">Latest Close</div><div class="value">₹${summary.latest_close}</div></div>
+      <div class="card"><div class="label">52W High</div><div class="value">₹${summary["52_week_high"]}</div></div>
+      <div class="card"><div class="label">52W Low</div><div class="value">₹${summary["52_week_low"]}</div></div>
+      <div class="card"><div class="label">Avg Close</div><div class="value">₹${summary.average_close}</div></div>
+    `;
+    renderChart(dates, closes, ma7, symbol);
+  }
+
+  function renderChart(dates, closes, ma7, symbol) {
+    if (chart) chart.destroy();
+    const ctx = document.getElementById("priceChart").getContext("2d");
+    chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: dates,
+        datasets: [
+          {
+            label: `${symbol} Close Price`,
+            data: closes,
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56,189,248,0.1)",
+            fill: true,
+            tension: 0.3,
+            pointRadius: 2
+          },
+          {
+            label: "7-Day MA",
+            data: ma7,
+            borderColor: "#f59e0b",
+            borderDash: [5, 5],
+            fill: false,
+            tension: 0.3,
+            pointRadius: 0
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: "#e2e8f0" } } },
+        scales: {
+          x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 }, grid: { color: "#334155" } },
+          y: { ticks: { color: "#94a3b8" }, grid: { color: "#334155" } }
+        }
+      }
+    });
+  }
+
+  function changeRange(days, btn) {
+    currentDays = days;
+    document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    if (currentSymbol) {
+      const activeBtn = document.querySelector(".company-btn.active");
+      loadStock(currentSymbol, activeBtn);
+    }
+  }
+
+  loadCompanies();
+</script>
+
+</body>
+</html>
